@@ -22,12 +22,15 @@ const brandSchema = z.object({ type: z.object({ display: family, text: family, m
 let browsers: readonly (readonly [Engine, Browser])[] = [];
 let work = '';
 let packed: Packed = { file: '', paths: [] };
+let folders = new Map<string, string>();
 
 beforeAll(async () => {
   removeInside(ROOT, PICTURES);
   fs.mkdirSync(PICTURES);
   work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'trial-')));
   packed = await packLibrary(work);
+  // Every application is built before any is used: a build next to a page in use starves the browser, and WebKit then misses the 10 s limit.
+  folders = new Map(await Promise.all(APPLICATIONS.map(async (name) => [name, await installApp(name, packed.file, work)] as const)));
   browsers = await Promise.all(ENGINE_NAMES.map(async (engine) => [engine, await launch(engine)] as const));
 });
 
@@ -47,7 +50,7 @@ describe.concurrent.each(APPLICATIONS)('the %s application', (name) => {
   const visitIn = (engine: Engine): Visit => visits.get(engine) ?? expect.fail(`${name} was not used in ${engine}`);
   const exampleIn = (engine: Engine): ExampleVisit => examples.get(engine) ?? expect.fail(`the example in ${name} was not used in ${engine}`);
   beforeAll(async () => {
-    const folder = await installApp(name, packed.file, work);
+    const folder = folders.get(name) ?? expect.fail(`${name} was not built`);
     await Promise.all(
       browsers.map(async ([engine, browser]) => {
         visits.set(engine, await useApp(browser, folder, path.join(PICTURES, `${name}-${engine}`)));
